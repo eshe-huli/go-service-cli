@@ -1,24 +1,34 @@
 package app
-{{if validatable .Operation.Input}}
+
 import (
  {{if hastype .Operation.Input "string"}}"strings"{{end}}
+ {{if or (hastype .Operation.Input "timestamp") (hastype .Operation.Output "timestamp")}}"time"{{end}}
+
  "{{.Project.GoModule}}/internal/platform/fault"
- {{if hastype .Operation.Input "money"}}"{{.Project.GoModule}}/internal/platform/validate"{{end}}
+ {{if or (hastype .Operation.Input "money") (hastype .Operation.Output "money")}}"{{.Project.GoModule}}/internal/platform/money"{{end}}
+ {{if or (hastype .Operation.Input "uuid") (hastype .Operation.Output "uuid")}}"{{.Project.GoModule}}/internal/platform/id"{{end}}
+ {{if hastype .Operation.Input "decimal"}}"{{.Project.GoModule}}/internal/platform/validate"{{end}}
+ {{if or (hasvocabulary .Module .Operation.Input) (hasvocabulary .Module .Operation.Output)}}"{{.Project.GoModule}}/internal/{{.Module.Name}}/internal/domain"{{end}}
 )
-{{end}}
+
+// {{export .Operation.Name}}Input is the {{.Operation.Name}} {{.Operation.Kind}}'s input. It carries no
+// transport tags: the HTTP adapter owns the wire format (MODEL).
 type {{export .Operation.Name}}Input struct {
- {{range .Operation.Input}}{{export .Name}} {{gotype .Type}} `json:"{{.Name}}"`
+ {{range .Operation.Input}}{{export .Name}} {{apptype $.Module .Type}}
  {{end}}
 }
+
+// {{export .Operation.Name}}Output is the {{.Operation.Name}} {{.Operation.Kind}}'s result.
 type {{export .Operation.Name}}Output struct {
- {{range .Operation.Output}}{{export .Name}} {{gotype .Type}} `json:"{{.Name}}"`
+ {{range .Operation.Output}}{{export .Name}} {{apptype $.Module .Type}}
  {{end}}
 }
+
+// Validate names every input field that is missing or malformed. It checks
+// representation only; business rules belong to the operation and the domain.
 func (in {{export .Operation.Name}}Input) Validate() error {
- {{range .Operation.Input}}{{if eq .Type "string"}}
- if strings.TrimSpace(in.{{export .Name}}) == "" { return fault.New(fault.Invalid, "{{.Name}} is required") }
- {{else if eq .Type "money"}}
- if !validate.Decimal(in.{{export .Name}}) { return fault.New(fault.Invalid, "{{.Name}} must be a decimal string") }
- {{end}}{{end}}
+ var fields []fault.FieldError
+ {{range .Operation.Input}}{{with validatefield $.Module .}}{{.}}
+ {{end}}{{end}}if len(fields) > 0 { return fault.InvalidFields(fields) }
  return nil
 }

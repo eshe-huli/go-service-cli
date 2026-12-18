@@ -22,7 +22,7 @@ swallows invalid configuration. Exercise failures and complete generated applica
 not merely template snapshots.
 
 Runtime helpers are real source under internal/assets/runtime and embedded into
-managed generated output. Update their tests before changing behavior. A runtime,
+managed generated output. Keep their tests in step with behavior changes. A runtime,
 capability, or template change requires recreating the example with the current
 generator, preserving its separately authored application implementation/test files,
 and rerunning its gate.
@@ -43,6 +43,7 @@ Before completing a CLI change:
     bin/gsvc check --root examples/greeter --verify --strict
 
 Do not invent test results, claim all Go semantics are checked, or call this a sandbox.
-A Go 1.23 language floor is not a recommendation to deploy an unsupported Go release.
+The CLI's Go 1.23 language floor and the generated Go 1.26 floor are not a
+recommendation to deploy an unsupported Go release.
 Use a supported toolchain for releases. Do not publish a remote repository or select
 a public license without the owner's instruction.

@@ -2,12 +2,16 @@ package project
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 )
 
 const legacyVersionV1 = "0.1.0"
 const legacySchemaV1 = 1
 const legacyPolicyV1 = "go-service/v1"
+const legacyVersionV2 = "0.2.0"
+const legacySchemaV2 = 2
+const legacyPolicyV2 = "go-service/v2"
 
 type legacyManifestV1 struct {
 	SchemaVersion int      `json:"schema_version"`
@@ -24,9 +28,12 @@ type versionProbe struct {
 	Policy        string `json:"policy"`
 }
 
-// LoadForUpgrade accepts the current format or the one explicitly supported
-// v0.1 format. It validates old ownership metadata before returning a v0.2
-// manifest for the normal guarded Render -> BuildPlan -> Apply workflow.
+// LoadForUpgrade accepts the current format or one of the explicitly supported
+// older formats (gsvc 0.1.0 go-service/v1 and gsvc 0.2.0 go-service/v2). It
+// validates old ownership metadata before returning a current manifest for the
+// normal guarded Render -> BuildPlan -> Apply workflow. The manifest changes
+// keep every wire contract: money fields become decimal (the same decimal
+// string) and every endpoint gets its default permission.
 func LoadForUpgrade(root string) (Loaded, bool, error) {
 	b, ok, err := Read(root, ManifestPath)
 	if err != nil {
@@ -43,36 +50,107 @@ func LoadForUpgrade(root string) (Loaded, bool, error) {
 		loaded, loadErr := Load(root)
 		return loaded, true, loadErr
 	}
-	if probe.SchemaVersion != legacySchemaV1 || probe.ToolVersion != legacyVersionV1 || probe.Policy != legacyPolicyV1 {
-		return Loaded{}, false, Fail("UPGRADE001", "unsupported project contract version", "This CLI upgrades only go-service/v1 from gsvc 0.1.0.")
+	var manifest Manifest
+	switch {
+	case probe.SchemaVersion == legacySchemaV1 && probe.ToolVersion == legacyVersionV1 && probe.Policy == legacyPolicyV1:
+		var legacy legacyManifestV1
+		if err = DecodeStrict(b, &legacy); err != nil {
+			return Loaded{}, false, Fail("CONFIG005", err.Error(), "The v0.1 manifest must not contain undeclared fields.")
+		}
+		manifest = Manifest{Service: legacy.Service, GoModule: legacy.GoModule, Capabilities: []Capability{}, Modules: legacy.Modules}
+	case probe.SchemaVersion == legacySchemaV2 && probe.ToolVersion == legacyVersionV2 && probe.Policy == legacyPolicyV2:
+		if err = DecodeStrict(b, &manifest); err != nil {
+			return Loaded{}, false, Fail("CONFIG005", err.Error(), "The v0.2 manifest must not contain undeclared fields.")
+		}
+		if manifest.Capabilities == nil {
+			return Loaded{}, false, Fail("CAPABILITY001", "capabilities must be an explicit array", "Restore gsvc.json from version control.")
+		}
+	default:
+		return Loaded{}, false, Fail("UPGRADE001", "unsupported project contract version", "This CLI upgrades go-service/v1 (gsvc 0.1.0) and go-service/v2 (gsvc 0.2.0).")
 	}
-
-	var legacy legacyManifestV1
-	if err = DecodeStrict(b, &legacy); err != nil {
-		return Loaded{}, false, Fail("CONFIG005", err.Error(), "The v0.1 manifest must not contain undeclared fields.")
-	}
-	manifest := Manifest{
-		SchemaVersion: SchemaVersion,
-		ToolVersion:   Version,
-		Policy:        Policy,
-		Service:       legacy.Service,
-		GoModule:      legacy.GoModule,
-		Capabilities:  []Capability{},
-		Modules:       legacy.Modules,
-	}
+	manifest.SchemaVersion, manifest.ToolVersion, manifest.Policy = SchemaVersion, Version, Policy
+	carryContracts(&manifest)
 	Normalize(&manifest)
 	if err = Validate(manifest); err != nil {
 		return Loaded{}, false, err
 	}
 
-	state, err := loadLegacyOwnershipState(root, b)
+	state, err := loadLegacyOwnershipState(root, b, probe.SchemaVersion, probe.ToolVersion)
 	if err != nil {
 		return Loaded{}, false, err
 	}
 	return Loaded{Root: root, Manifest: manifest, State: state}, false, nil
 }
 
-func loadLegacyOwnershipState(root string, manifestBytes []byte) (State, error) {
+// carryContracts moves an older manifest onto this schema without changing any
+// wire contract: the old money type was a decimal string, which is now decimal,
+// and each endpoint names its default permission.
+func carryContracts(m *Manifest) {
+	for i := range m.Modules {
+		mod := &m.Modules[i]
+		for j := range mod.Operations {
+			op := &mod.Operations[j]
+			for _, fields := range [][]Field{op.Input, op.Output} {
+				for k := range fields {
+					if fields[k].Type == "money" {
+						fields[k].Type = "decimal"
+					}
+				}
+			}
+			if op.Endpoint != nil && !op.Endpoint.Public && op.Endpoint.Permission == "" {
+				op.Endpoint.Permission = DefaultPermission(mod.Name, op.Name)
+			}
+		}
+	}
+}
+
+// ReleaseDropped stops tracking developer-owned files this version no longer
+// renders, such as the operation test scaffolds of gsvc 0.1 and 0.2. The files
+// stay on disk, unchanged and still the developer's.
+func ReleaseDropped(state *State, files Files) []string {
+	released := []string{}
+	for p, o := range state.Files {
+		if _, ok := files[p]; !ok && o.Owner == "developer" {
+			released = append(released, p)
+			delete(state.Files, p)
+		}
+	}
+	sort.Strings(released)
+	return released
+}
+
+// PinnedVersion is the gsvc version a project's manifest pins.
+func PinnedVersion(root string) (string, error) {
+	b, ok, err := Read(root, ManifestPath)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", Fail("PROJECT001", "gsvc.json is missing", "")
+	}
+	var probe versionProbe
+	if err = json.Unmarshal(b, &probe); err != nil {
+		return "", Fail("CONFIG005", err.Error(), "")
+	}
+	return probe.ToolVersion, nil
+}
+
+// SafeVersion accepts only plain release numbers, such as 0.1.0, as part of a
+// binary name.
+func SafeVersion(v string) bool {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || len(p) > 4 || strings.Trim(p, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func loadLegacyOwnershipState(root string, manifestBytes []byte, schema int, version string) (State, error) {
 	stateBytes, ok, err := Read(root, StatePath)
 	if err != nil {
 		return State{}, err
@@ -84,8 +162,8 @@ func loadLegacyOwnershipState(root string, manifestBytes []byte) (State, error) 
 	if err = DecodeStrict(stateBytes, &state); err != nil {
 		return State{}, Fail("STATE001", err.Error(), "")
 	}
-	if state.SchemaVersion != legacySchemaV1 || state.ToolVersion != legacyVersionV1 || state.ManifestSHA256 != Hash(manifestBytes) {
-		return State{}, Fail("STATE002", "v0.1 manifest or ownership state was edited outside the CLI", "Restore both files from version control before upgrading.")
+	if state.SchemaVersion != schema || state.ToolVersion != version || state.ManifestSHA256 != Hash(manifestBytes) {
+		return State{}, Fail("STATE002", "v"+version+" manifest or ownership state was edited outside the CLI", "Restore both files from version control before upgrading.")
 	}
 	if len(state.Files) == 0 {
 		return State{}, Fail("STATE003", "ownership state contains no files", "")

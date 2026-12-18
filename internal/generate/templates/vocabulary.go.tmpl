@@ -1,0 +1,34 @@
+package domain
+
+import "errors"
+{{range .Module.Vocabularies}}{{$type := export .Name}}
+// {{$type}} is the closed {{.Name}} vocabulary (TYPE). Add a value with
+// gsvc, never with a bare string.
+type {{$type}} string
+
+const (
+ {{range .Values}}{{$type}}{{export .}} {{$type}} = {{quote .}}
+ {{end}}
+)
+
+var {{$type}}Values = [...]{{$type}}{ {{range .Values}}{{$type}}{{export .}}, {{end}} }
+
+var err{{$type}} = errors.New("must be one of: {{join .Values ", "}}")
+
+// Parse{{$type}} accepts only a declared value.
+func Parse{{$type}}(s string) ({{$type}}, error) {
+ v := {{$type}}(s)
+ if !v.Valid() { return "", err{{$type}} }
+ return v, nil
+}
+
+// Valid reports whether v is a declared value.
+func (v {{$type}}) Valid() bool {
+ for _, declared := range {{$type}}Values {
+  if v == declared { return true }
+ }
+ return false
+}
+
+func (v {{$type}}) String() string { return string(v) }
+{{end}}

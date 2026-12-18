@@ -6,24 +6,44 @@ import (
  "net/http/httptest"
  "strings"
  "testing"
+
  "{{.Project.GoModule}}/internal/{{.Module.Name}}/internal/app"
+ "{{.Project.GoModule}}/internal/platform/auth"
+ {{$http := false}}{{range endpoints .Module}}{{if hastype .Input "timestamp"}}{{$http = true}}{{end}}{{end}}{{if $http}}"{{.Project.GoModule}}/internal/platform/httpx"{{end}}
 )
-{{range endpoints .Module}}
-type fake{{export .Name}} struct { called bool; input app.{{export .Name}}Input }
-func (f *fake{{export .Name}}) Execute(_ context.Context, in app.{{export .Name}}Input) (app.{{export .Name}}Output, error) {
- f.called = true; f.input = in
- return app.{{export .Name}}Output{}, nil
+
+// allowed is a verified caller holding every permission of this module.
+var allowed = auth.Access{
+ Authenticator: auth.Local{Caller: auth.Principal{Subject: "route-test", Roles: []string{"route-test"}}},
+ Authorizer: auth.RoleTable{"route-test": { {{range endpoints .Module}}{{if permission .}}{{quote (permission .)}}, {{end}}{{end}} }},
 }
-func Test{{export .Name}}Binding(t *testing.T) {
- fake := &fake{{export .Name}}{}
- mux := http.NewServeMux()
- Register(mux, Handlers{ {{export .Name}}: fake })
- r := httptest.NewRequest("{{.Endpoint.Method}}", {{quote (sampleurl .)}}, strings.NewReader({{quote (samplebody .)}}))
- r.Header.Set("Content-Type", "application/json")
- w := httptest.NewRecorder()
- mux.ServeHTTP(w,r)
- if w.Code != 200 || !fake.called { t.Fatalf("status=%d body=%s called=%v", w.Code,w.Body.String(),fake.called) }
- {{range .Input}}if fake.input.{{export .Name}} != {{samplego .}} { t.Errorf("field {{.Name}} was not bound") }
+{{range endpoints .Module}}{{$name := export .Name}}
+type fake{{$name}} struct { called bool; input app.{{$name}}Input }
+func (f *fake{{$name}}) Execute(_ context.Context, in app.{{$name}}Input) (app.{{$name}}Output, error) {
+ f.called = true; f.input = in
+ return app.{{$name}}Output{}, nil
+}
+func Test{{$name}}Binding(t *testing.T) {
+ serve := func(access auth.Access, fake *fake{{$name}}) *httptest.ResponseRecorder {
+  mux := http.NewServeMux()
+  Register(mux, Handlers{Access: access, {{$name}}: fake})
+  r := httptest.NewRequest("{{.Endpoint.Method}}", {{quote (sampleurl $.Module .)}}, strings.NewReader({{quote (samplebody $.Module .)}}))
+  r.Header.Set("Content-Type", "application/json")
+  w := httptest.NewRecorder()
+  mux.ServeHTTP(w, r)
+  return w
+ }
+ {{if permission .}}denied := &fake{{$name}}{}
+ if w := serve(auth.Access{}, denied); w.Code != http.StatusServiceUnavailable || denied.called {
+  t.Fatalf("unwired access: status=%d called=%v", w.Code, denied.called)
+ }
+ forbidden := &fake{{$name}}{}
+ if w := serve(auth.Access{Authenticator: allowed.Authenticator, Authorizer: auth.DenyAll{}}, forbidden); w.Code != http.StatusForbidden || forbidden.called {
+  t.Fatalf("missing permission: status=%d called=%v", w.Code, forbidden.called)
+ }
+ {{end}}fake := &fake{{$name}}{}
+ if w := serve(allowed, fake); w.Code != http.StatusOK || !fake.called { t.Fatalf("status=%d body=%s called=%v", w.Code, w.Body.String(), fake.called) }
+ {{range .Input}}if {{samplemismatch $.Module .}} { t.Errorf("field {{.Name}} was not bound") }
  {{end}}
 }
 {{end}}
