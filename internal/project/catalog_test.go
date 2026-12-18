@@ -9,7 +9,7 @@ import (
 
 func TestCapabilityCatalogIsValid(t *testing.T) {
 	capabilities := CapabilityCatalog()
-	if len(capabilities) != 6 {
+	if len(capabilities) != 7 {
 		t.Fatalf("got %d capabilities", len(capabilities))
 	}
 	seen := map[string]bool{}
@@ -31,7 +31,8 @@ func validateCapabilityHeader(t *testing.T, definition CapabilityDefinition, see
 	if len(definition.Outputs) == 0 || len(definition.ImplementationRequired) == 0 {
 		t.Fatalf("capability lacks output or proof boundary: %#v", definition)
 	}
-	if !ValidRelative(definition.ConsumerImport) || !strings.HasPrefix(definition.ConsumerImport, "internal/platform/") {
+	// An empty consumer import means only bootstrap composes the capability.
+	if definition.ConsumerImport != "" && (!ValidRelative(definition.ConsumerImport) || !strings.HasPrefix(definition.ConsumerImport, "internal/platform/")) {
 		t.Fatalf("invalid consumer import: %#v", definition)
 	}
 	for _, requirement := range definition.Requires {
@@ -69,7 +70,11 @@ func recordCapabilityExtensions(t *testing.T, definition CapabilityDefinition, r
 
 func validateCapabilityExtension(t *testing.T, definition CapabilityDefinition, extension CapabilityExtension) {
 	t.Helper()
-	if !ValidRelative(extension.Root) || !strings.HasPrefix(extension.Root, definition.ConsumerImport+"/") || extension.Description == "" {
+	base := definition.ConsumerImport
+	if base == "" {
+		base = "internal/platform" // composed only by bootstrap
+	}
+	if !ValidRelative(extension.Root) || !strings.HasPrefix(extension.Root, base+"/") || extension.Description == "" {
 		t.Fatalf("invalid capability extension %#v", extension)
 	}
 	for _, importPath := range extension.ExternalImports {
@@ -81,7 +86,7 @@ func validateCapabilityExtension(t *testing.T, definition CapabilityDefinition, 
 
 func TestRecipeCatalogIsValid(t *testing.T) {
 	recipes := RecipeCatalog()
-	if len(recipes) != 2 {
+	if len(recipes) != 3 {
 		t.Fatalf("got %d recipes", len(recipes))
 	}
 	for _, recipe := range recipes {
@@ -153,8 +158,16 @@ func TestApplyRecipeIsAtomicIdempotentAndDerived(t *testing.T) {
 	if got := DeclaredRecipeCompositions(applied); len(got) != 2 {
 		t.Fatalf("expected composite and subset recipe declarations, got %#v", got)
 	}
+	declared := map[string]bool{}
+	for _, capability := range application.Capabilities {
+		declared[capability.ID] = true
+	}
 	for _, assessment := range AssessCapabilities(applied) {
-		if assessment.Status != "declared" {
+		want := "available"
+		if declared[assessment.ID] {
+			want = "declared"
+		}
+		if assessment.Status != want {
 			t.Fatalf("capability %s was overstated or missing: %s", assessment.ID, assessment.Status)
 		}
 	}

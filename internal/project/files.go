@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -142,6 +143,10 @@ func Load(root string) (Loaded, error) {
 	}
 	if !ok {
 		return l, Fail("PROJECT001", "gsvc.json is missing", "")
+	}
+	var probe versionProbe
+	if json.Unmarshal(b, &probe) == nil && probe.ToolVersion != Version {
+		return l, Fail("CONFIG001", "this project pins gsvc "+probe.ToolVersion+"; this is gsvc "+Version, "Install gsvc "+probe.ToolVersion+" as gsvc-"+probe.ToolVersion+" on PATH and this CLI runs it for the project, or move the project with gsvc upgrade --dry-run --json. Never edit the pin.")
 	}
 	if err = DecodeStrict(b, &l.Manifest); err != nil {
 		return l, Fail("CONFIG005", err.Error(), "Fix malformed configuration; defaults are never silently substituted.")

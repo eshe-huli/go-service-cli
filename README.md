@@ -9,15 +9,19 @@ The CLI owns structural decisions. Developers and agents own business behavior.
 Generated services are ordinary Go: explicit constructors, typed application calls,
 standard HTTP interfaces, and no reflection-based dependency injection container.
 
-**Status: v0.2.0 foundation.** Scaffolding, explicit contract updates, ownership-safe
-writes, typed capability recipes, machine-readable discovery, drift checks, and a
-working example are implemented. Capability recipes generate contracts, not working
-authentication, authorization, database, broker, or provider adapters. No claim is
-made that the foundation is ready to expose to a public network.
+**Status: v0.3.0.** Scaffolding, explicit contract updates, ownership-safe writes,
+typed capability recipes, machine-readable discovery, drift checks, and a working
+example are implemented. Generated services check every caller and permission before
+reading a request, validate their settings at boot, carry exact money and typed IDs,
+and keep application contracts free of wire encoding. Capability recipes generate
+contracts; `oidc-auth` alone generates a working adapter (bearer-token verification).
+No database, broker, or provider adapter is generated, and exposing a service still
+needs its identity provider, roles and network configuration.
 
 ## Install from this source distribution
 
-Use a currently supported Go toolchain. The language floor is Go 1.23.
+Use a currently supported Go toolchain. The CLI's language floor is Go 1.23; generated
+services use Go 1.26.
 
 ```sh
 cd go-service-cli
@@ -30,7 +34,13 @@ gsvc version
 For a persistent installation, run `go install ./cmd/gsvc` from this directory and
 make sure your Go binary directory is on PATH. No public module has been published:
 `gsvc.local/cli` is deliberately a local module identity, not a fictitious remote URL.
-The CLI and initial generated services have no third-party Go dependencies.
+The CLI and generated services have no third-party Go dependencies. The `oidc-auth`
+recipe's verifier is the one exception, and you add its library yourself.
+
+A service pins the gsvc release that generated it. When the pinned release is
+installed as `gsvc-<version>` on PATH (for example `gsvc-0.1.0`), this CLI runs it for
+every command except `version`, `contract`, `init` and `upgrade`, so pinned services
+keep working until each one upgrades.
 
 ## Create a service
 
@@ -39,26 +49,39 @@ gsvc init ../payments-api --module example.com/payments-api
 cd ../payments-api
 
 gsvc add module payments
+gsvc add vocabulary payment-state --module payments --values pending,settled,failed
 gsvc add command create-payment --module payments \
-  --in 'amount:money,currency:string' --out 'payment_id:string'
+  --in 'amount:money,payer_id:uuid' --out 'payment_id:uuid,state:payment-state'
 gsvc add endpoint create-payment --module payments --path /payments
 
 gsvc add query get-payment --module payments \
-  --in 'id:string' --out 'payment_id:string,status:string'
+  --in 'id:uuid' --out 'payment_id:uuid,state:payment-state,amount:money'
 gsvc add endpoint get-payment --module payments --path '/payments/{id}'
 
 gsvc check --verify
-go run ./cmd/api
+make run
 ```
 
-`/healthz` returns process liveness. New operations return HTTP 501 until their
-business implementations exist. Business test scaffolds are explicitly pending;
-normal checks report warnings, while the **strict completion gate fails** until
-those implementations and tests have been completed.
+Field types are `string`, `decimal`, `money`, `bool`, `int64`, `uuid`, `timestamp`,
+and the module's vocabularies. Money is int64 minor units with a currency, on the wire
+`{"amount":"19.99","currency":"USD"}`; an amount with more decimals than its currency
+allows is refused, never rounded. Application `Input`/`Output` types carry no JSON
+tags: the HTTP adapter has its own request and response types and maps them.
 
-The service listens on `127.0.0.1:8080` by default. Setting `HTTP_ADDR` can change the
-binding. The initial API is **unauthenticated**: do not expose it to an untrusted
-network without the required security and infrastructure work.
+`/healthz` returns process liveness. New operations return HTTP 501 until their
+business implementations exist, and the **strict completion gate fails** until each
+one is implemented. gsvc generates no business test scaffolds; strict mode reports
+test gaps and skips as warnings and never fails on them.
+
+Every endpoint names a permission (default `module.operation`, or `--permission`),
+and its route checks the caller before it reads the request: 401, 403, or 503 until
+`bootstrap.Wire` sets the access control. `make run` uses `AUTH_MODE=local`, which
+starts only with `APP_ENV=development` on a loopback address. For bearer tokens,
+apply `gsvc recipe oidc-auth` and pass its verifier to `bootstrap.NewAccess`.
+`--public` marks an endpoint that cannot carry credentials; `gsvc check` lists each
+one (AUTH003). Settings are read once at boot, and every invalid one is named before
+the process refuses to start. The service listens on `127.0.0.1:8080` unless
+`HTTP_ADDR` says otherwise.
 
 ## Give an agent a constrained workflow
 
@@ -82,7 +105,7 @@ gsvc add query list-payments --module payments --dry-run --json
 # (Read the ID from data.plan.id in the JSON response.)
 gsvc add query list-payments --module payments --expect '<reviewed-plan-id>'
 
-# Final gate after implementing behavior and real tests.
+# Final gate after implementing behavior.
 gsvc check --verify --strict --json
 ```
 
@@ -130,15 +153,25 @@ allow an arbitrary SDK. Capability dependencies are explicit and validated:
 reconciliation requires the operation journal, so a hand-written incomplete manifest
 is rejected before rendering.
 
+`oidc-auth` generates `internal/platform/oidcauth`, a bearer-token verifier on the
+maintained `github.com/coreos/go-oidc/v3` library: signature from the issuer's
+published keys, issuer, audience and expiry, with roles read from a list claim or an
+object of role keys. gsvc never installs dependencies; run
+`go get github.com/coreos/go-oidc/v3@latest` in the service.
+
 `gsvc check --verify --strict` is a source-structure gate. Declared capabilities emit
 `CAPABILITY004` warnings even when that gate passes because adapter integration,
 adverse-state, deployed-revision, and authorized-actor proof are external facts. A
 green process exit must not be reported as operational capability completion.
 
-`gsvc upgrade` provides the explicit, ownership-checked migration from the v0.1 project
-contract to v0.2. Review it with `--dry-run --json`, bind the result with `--expect`,
-and commit the manifest, ownership metadata, and regenerated managed output together.
-Other source versions are rejected instead of guessed.
+`gsvc upgrade` provides the explicit, ownership-checked migration from the v0.1 and v0.2
+project contracts to v0.3. It changes only CLI-managed files: money fields become
+`decimal` (the same decimal string on the wire), non-public endpoints get their default
+permission, and operation test files it used to generate become ordinary developer
+files. It then lists what to do in developer files, such as wiring access and using
+the new boot helpers. Review it with `--dry-run --json`, bind the result with
+`--expect`, and commit the manifest, ownership metadata, and regenerated managed
+output together. Other source versions are rejected instead of guessed.
 
 ## Change a contract explicitly
 
@@ -147,21 +180,22 @@ contracts. Use `change` to deliberately evolve fields or a route.
 
 ```sh
 gsvc change operation create-payment --module payments \
-  --in 'amount:money,currency:string,reference:string' --dry-run --json
+  --in 'amount:money,payer_id:uuid,reference:string' --dry-run --json
 
 # After reviewing the plan:
 gsvc change operation create-payment --module payments \
-  --in 'amount:money,currency:string,reference:string'
+  --in 'amount:money,payer_id:uuid,reference:string'
 
 gsvc change endpoint get-payment --module payments --path '/v1/payments/{id}'
+gsvc change endpoint get-payment --module payments --permission payments.read
+gsvc change vocabulary payment-state --module payments --values pending,settled,failed,refunded
 ```
 
 Omit `--in` or `--out` to preserve that side. Pass an empty value to clear it.
-Existing implementation and business test files are preserved. Contract updates may
-require you or the agent to update behavior and tests; this is not an automatic
-business migration. Routes are validated against the new input contract before any
-write. Removal of modules/operations and upgrades other than the documented v0.1 to
-v0.2 project migration are not implemented.
+Existing implementation and test files are preserved. Contract updates may require
+you or the agent to update behavior; this is not an automatic business migration. Routes are validated against the new input contract before any
+write. Removal of modules/operations and upgrades other than the documented v0.1 and
+v0.2 to v0.3 project migrations are not implemented.
 
 ## What is enforced
 
@@ -177,8 +211,14 @@ The only external application-source import family currently permitted is pgx/v5
 and only at the PostgreSQL/composition boundary. This permission is not a supplied
 or verified PostgreSQL implementation.
 
-Strict mode also rejects scaffold markers, not-implemented sentinels, and test skip
-calls. Actual Go compilation, tests, and vet are performed with `--verify`.
+Application `Input`/`Output` types may not define their own JSON or text encoding
+(MODEL001): the HTTP adapter owns the wire format. Each platform package is allowed
+only in the layers that need it: `money` and `id` from the domain outward, `auth`,
+`fault` and `validate` from the application outward, `httpx` only in the HTTP adapter.
+
+Strict mode also rejects operation scaffold markers and not-implemented sentinels;
+it reports pending test markers and test skips as warnings. Actual Go compilation,
+tests, and vet are performed with `--verify`.
 
 **This reduces accidental drift, not deliberate evasion.** Require the gate in CI,
 review policy/manifest/ownership/CI changes, and keep checker permissions separate
@@ -210,7 +250,7 @@ were implemented. It is a complete local demonstration, not a fake financial ser
 ```sh
 cd examples/greeter
 gsvc check --verify --strict
-go run ./cmd/api
+make run
 # In another terminal:
 curl http://127.0.0.1:8080/greetings/Ben
 # {"message":"Hello, Ben!"}
@@ -227,9 +267,10 @@ go build -o bin/gsvc ./cmd/gsvc
 Integration tests generate fresh multi-module services, build/test them, inject
 architectural drift, exercise stale plans and ownership conflicts, and demonstrate
 that a real implemented operation passes the strict gate. Runtime helpers also have
-independent tests. `docs/validation.md` records this distribution's actual checks.
+independent tests. `docs/validation.md` records the checks run for v0.2.0.
 
 The canonical source remote is `github.com/eshe-huli/go-service-cli`, while the Go
 module identity remains deliberately local until a public module path and license are
-approved. Source CI is included. No tagged release, published Go module, or required
+approved, so build a release from its tag: `git checkout v0.3.0 && go build -o
+bin/gsvc ./cmd/gsvc`. Source CI is included. No published Go module or required
 branch-protection rule is claimed by this source tree.

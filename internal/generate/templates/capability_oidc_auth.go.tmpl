@@ -1,0 +1,74 @@
+// Package oidcauth verifies bearer tokens against an OpenID Connect issuer
+// (EDGE): the signature from the issuer's published keys, the issuer, the
+// audience and the expiry, with the maintained coreos/go-oidc library rather
+// than hand-written JWT code. It is the service's auth.Authenticator when
+// AUTH_MODE=oidc.
+package oidcauth
+
+import (
+ "context"
+ "fmt"
+ "net/http"
+ "sort"
+ "strings"
+ "time"
+
+ "github.com/coreos/go-oidc/v3/oidc"
+
+ "{{.Project.GoModule}}/internal/platform/auth"
+)
+
+// Verifier checks "Bearer <token>" Authorization headers.
+type Verifier struct {
+ verifier   *oidc.IDTokenVerifier
+ rolesClaim string
+}
+
+// New discovers the issuer. ctx must live as long as the service: the
+// issuer's keys are fetched with it when they rotate.
+func New(ctx context.Context, issuer, audience, rolesClaim string) (*Verifier, error) {
+ ctx = oidc.ClientContext(ctx, &http.Client{Timeout: 10 * time.Second})
+ provider, err := oidc.NewProvider(ctx, issuer)
+ if err != nil {
+  return nil, fmt.Errorf("discover the OIDC issuer %s: %w", issuer, err)
+ }
+ return &Verifier{verifier: provider.Verifier(&oidc.Config{ClientID: audience}), rolesClaim: rolesClaim}, nil
+}
+
+// Authenticate verifies the token and reads the caller's subject and roles.
+// Every failure is ErrUnauthenticated: the client learns nothing about why.
+func (v *Verifier) Authenticate(ctx context.Context, authorization string) (auth.Principal, error) {
+ token, ok := strings.CutPrefix(authorization, "Bearer ")
+ if !ok || strings.TrimSpace(token) == "" {
+  return auth.Principal{}, auth.ErrUnauthenticated
+ }
+ verified, err := v.verifier.Verify(ctx, token)
+ if err != nil {
+  return auth.Principal{}, auth.ErrUnauthenticated
+ }
+ var claims map[string]any
+ if err := verified.Claims(&claims); err != nil {
+  return auth.Principal{}, auth.ErrUnauthenticated
+ }
+ return auth.Principal{Subject: verified.Subject, Roles: roles(claims[v.rolesClaim])}, nil
+}
+
+// roles reads a list of role names, or the keys of an object of roles (as
+// ZITADEL's project roles claim has them).
+func roles(claim any) []string {
+ var out []string
+ switch v := claim.(type) {
+ case []any:
+  for _, r := range v {
+   if s, ok := r.(string); ok {
+    out = append(out, s)
+   }
+  }
+ case map[string]any:
+  for r := range v {
+   out = append(out, r)
+  }
+  sort.Strings(out)
+ }
+ return out
+}

@@ -105,6 +105,27 @@ var pure = map[string]bool{
 	"encoding/hex": true, "encoding/base64": true,
 }
 
+// platformImports lists the layers that may import each platform package. The
+// value types (money, id) are pure and reach the domain; access decisions and
+// fault kinds stop at the application; HTTP stays in its adapter; settings are
+// read only at composition.
+var platformImports = map[string]map[string]bool{
+	"internal/platform/fault":    {"facade": true, "app": true, "adapter": true},
+	"internal/platform/validate": {"facade": true, "app": true, "adapter": true},
+	"internal/platform/auth":     {"facade": true, "app": true, "adapter": true},
+	"internal/platform/money":    {"facade": true, "domain": true, "app": true, "adapter": true},
+	"internal/platform/id":       {"facade": true, "domain": true, "app": true, "adapter": true},
+	"internal/platform/config":   {"facade": true},
+	"internal/platform/httpx":    {"adapter/httpapi": true},
+}
+var platformReasons = map[string]string{
+	"internal/platform/fault":    "domain does not import framework/application helpers",
+	"internal/platform/validate": "domain does not import framework/application helpers",
+	"internal/platform/auth":     "access decisions stop at the application layer",
+	"internal/platform/config":   "settings are read only at composition (bootstrap or the module facade)",
+	"internal/platform/httpx":    "HTTP helpers belong only in the HTTP adapter",
+}
+
 func importAllowed(imp string, loc location, m project.Manifest, test bool) (bool, string) {
 	if imp == "unsafe" || imp == "C" || imp == "plugin" {
 		return false, "unsafe, cgo, and plugin imports are outside this policy"
@@ -148,11 +169,12 @@ func importAllowed(imp string, loc location, m project.Manifest, test bool) (boo
 		}
 		return false, "bootstrap must use module facades, not module internals"
 	}
-	if rel == "internal/platform/fault" || rel == "internal/platform/validate" {
-		return loc.layer != "domain", "domain does not import framework/application helpers"
-	}
-	if rel == "internal/platform/httpx" {
-		return loc.layer == "adapter" && loc.adapter == "httpapi", "HTTP helpers belong only in the HTTP adapter"
+	if layers, ok := platformImports[rel]; ok {
+		layer := loc.layer
+		if layer == "adapter" && rel == "internal/platform/httpx" {
+			layer = "adapter/" + loc.adapter
+		}
+		return layers[layer], platformReasons[rel]
 	}
 	if loc.layer == "app" && project.CapabilityConsumerImportAllowed(m, rel) {
 		return true, ""
@@ -176,6 +198,33 @@ func importAllowed(imp string, loc location, m project.Manifest, test bool) (boo
 	}
 	return false, "unsupported dependency"
 }
+
+var wireMethods = map[string]bool{"MarshalJSON": true, "UnmarshalJSON": true, "MarshalText": true, "UnmarshalText": true}
+
+func receiverName(fn *ast.FuncDecl) (string, bool) {
+	receiver := fn.Recv.List[0].Type
+	if star, ok := receiver.(*ast.StarExpr); ok {
+		receiver = star.X
+	}
+	id, ok := receiver.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return id.Name, true
+}
+
+// contractTypes are the generated Input and Output types of a module.
+func contractTypes(m project.Manifest, module string) map[string]bool {
+	out := map[string]bool{}
+	if mod := m.FindModule(module); mod != nil {
+		for _, op := range mod.Operations {
+			out[project.Export(op.Name)+"Input"] = true
+			out[project.Export(op.Name)+"Output"] = true
+		}
+	}
+	return out
+}
+
 func Run(l project.Loaded, strict bool) (Report, error) {
 	r := Report{Diagnostics: []Diagnostic{}}
 	desired, err := generate.Render(l.Manifest)
@@ -304,16 +353,25 @@ func Run(l project.Loaded, strict bool) (Report, error) {
 		}
 		if strings.Contains(string(b), "gsvc:pending") {
 			severity := "warning"
-			if strict {
+			if strict && !test {
 				severity = "error"
 			}
-			r.Add("WORK001", severity, p, 0, "pending scaffold behavior or tests", "Implement the behavior and real business assertions; do not merely delete the marker.")
+			message, hint := "pending scaffold behavior", "Implement the behavior; do not merely delete the marker."
+			if test {
+				message, hint = "pending test scaffold (reported, never failed)", "Tests are written when asked for; an old scaffold can stay or go."
+			}
+			r.Add("WORK001", severity, p, 0, message, hint)
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch node := n.(type) {
 			case *ast.FuncDecl:
 				if node.Name.Name == "init" && node.Recv == nil {
 					r.Add("ARCH002", "error", p, fset.Position(node.Pos()).Line, "implicit init() wiring is prohibited", "Use explicit constructors and bootstrap.Wire.")
+				}
+				if loc.layer == "app" && !test && node.Recv != nil && wireMethods[node.Name.Name] {
+					if name, ok := receiverName(node); ok && contractTypes(l.Manifest, loc.module)[name] {
+						r.Add("MODEL001", "error", p, fset.Position(node.Pos()).Line, name+"."+node.Name.Name+" encodes an application contract for the wire, which the HTTP adapter no longer uses", "The HTTP adapter owns the wire format (MODEL). Express the shape in the contract (gsvc change operation) instead.")
+					}
 				}
 				if loc.layer == "app" && !test && node.Name.Name == "Execute" && node.Recv != nil {
 					receiver := node.Recv.List[0].Type
@@ -350,11 +408,7 @@ func Run(l project.Loaded, strict bool) (Report, error) {
 			case *ast.CallExpr:
 				if sel, ok := node.Fun.(*ast.SelectorExpr); ok {
 					if test && (sel.Sel.Name == "Skip" || sel.Sel.Name == "Skipf" || sel.Sel.Name == "SkipNow") {
-						severity := "warning"
-						if strict {
-							severity = "error"
-						}
-						r.Add("WORK002", severity, p, fset.Position(node.Pos()).Line, "test skip call prevents a complete verification gate", "Replace scaffold skips with assertions. This strict profile does not permit skipped tests.")
+						r.Add("WORK002", "warning", p, fset.Position(node.Pos()).Line, "skipped test (reported, never failed)", "")
 					}
 					if id, ok := sel.X.(*ast.Ident); ok && aliases[id.Name] == "net/http" && sel.Sel.Name == "NewServeMux" && !managed && !test {
 						r.Add("ARCH006", "error", p, fset.Position(node.Pos()).Line, "route registries are generated, not manually created", "Use gsvc add endpoint.")
@@ -376,6 +430,9 @@ func Run(l project.Loaded, strict bool) (Report, error) {
 	}
 	for _, mod := range l.Manifest.Modules {
 		for _, op := range mod.Operations {
+			if op.Endpoint != nil && op.Endpoint.Public {
+				r.Add("AUTH003", "warning", project.ManifestPath, 0, "public endpoint "+op.Endpoint.Method+" "+op.Endpoint.Path+" accepts callers without credentials", "Keep public endpoints to probes and signed provider callbacks that verify themselves.")
+			}
 			if !foundExec[mod.Name+"/"+op.Name] {
 				r.Add("ARCH007", "error", "internal/"+mod.Name+"/internal/app/"+project.Stem(op.Name)+".go", 0, fmt.Sprintf("registered operation %s has no Execute method", op.Name), "")
 			}

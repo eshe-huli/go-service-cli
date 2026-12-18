@@ -12,6 +12,7 @@ const (
 	capabilityTransactionalInbox   = "eventing.transactional-inbox"
 	capabilityOperationJournal     = "projection.operation-journal"
 	capabilityReconciliationWorker = "projection.reconciliation-worker"
+	capabilityOIDCAuth             = "platform.oidc-auth"
 )
 
 type CapabilityOutput struct {
@@ -176,9 +177,35 @@ var capabilityDefinitions = []CapabilityDefinition{
 			"prove cancellation, lease expiry, failover, provider-success/local-commit-failure, and restart reuse",
 		},
 	},
+	{
+		// No ConsumerImport: only bootstrap composes the verifier, and
+		// application code never imports it.
+		Capability:  Capability{ID: capabilityOIDCAuth, Version: 1},
+		Description: "Bearer-token verification against an OpenID Connect issuer (signature from the published keys, issuer, audience, expiry) with the maintained coreos/go-oidc library, never hand-written JWT code.",
+		Maturity:    CapabilityMaturity,
+		Requires:    []Capability{},
+		Outputs: []CapabilityOutput{
+			{Path: "internal/platform/oidcauth/oidcauth_gen.go", Template: "capability_oidc_auth.go"},
+		},
+		Extensions: []CapabilityExtension{
+			{Root: "internal/platform/oidcauth", Description: "The generated verifier; the only package that imports the OIDC library.", ExternalImports: []string{"github.com/coreos/go-oidc/v3"}},
+		},
+		ImplementationRequired: []string{
+			"add the library yourself: go get github.com/coreos/go-oidc/v3@latest && go mod tidy (gsvc never installs dependencies)",
+			"in bootstrap.Wire, when cfg.Auth.Mode is oidc, build oidcauth.New(ctx, cfg.Auth.OIDCIssuer, cfg.Auth.OIDCAudience, cfg.Auth.RolesClaim) with the service-lifetime ctx and pass it to NewAccess",
+			"register this service's audience at the issuer and grant callers their roles there",
+			"prove missing, expired, wrong-audience and wrong-issuer tokens are refused with 401",
+		},
+	},
 }
 
 var recipeDefinitions = []RecipeDefinition{
+	{
+		Name:         "oidc-auth",
+		Version:      1,
+		Description:  "Verify callers' bearer tokens against an OpenID Connect issuer for AUTH_MODE=oidc.",
+		Capabilities: []Capability{{ID: capabilityOIDCAuth, Version: 1}},
+	},
 	{
 		Name:        "identity-provider-orchestrator",
 		Version:     1,
@@ -426,6 +453,9 @@ func cloneManifest(manifest Manifest) Manifest {
 	clone.Modules = make([]Module, 0, len(manifest.Modules))
 	for _, module := range manifest.Modules {
 		moduleClone := Module{Name: module.Name, Operations: make([]Operation, 0, len(module.Operations))}
+		for _, vocabulary := range module.Vocabularies {
+			moduleClone.Vocabularies = append(moduleClone.Vocabularies, Vocabulary{Name: vocabulary.Name, Values: append([]string(nil), vocabulary.Values...)})
+		}
 		for _, operation := range module.Operations {
 			operationClone := operation
 			operationClone.Input = append([]Field(nil), operation.Input...)

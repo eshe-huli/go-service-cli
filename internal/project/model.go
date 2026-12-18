@@ -15,9 +15,9 @@ import (
 	"strings"
 )
 
-const Version = "0.2.0"
-const SchemaVersion = 2
-const Policy = "go-service/v2"
+const Version = "0.3.0"
+const SchemaVersion = 3
+const Policy = "go-service/v3"
 const ManifestPath = "gsvc.json"
 const StatePath = ".gsvc/ownership.json"
 
@@ -45,8 +45,16 @@ type Capability struct {
 	Version int    `json:"version"`
 }
 type Module struct {
-	Name       string      `json:"name"`
-	Operations []Operation `json:"operations"`
+	Name         string       `json:"name"`
+	Vocabularies []Vocabulary `json:"vocabularies,omitempty"`
+	Operations   []Operation  `json:"operations"`
+}
+
+// Vocabulary is a closed set of values the module's domain owns (TYPE), such as
+// a transfer state. Fields name it as their type.
+type Vocabulary struct {
+	Name   string   `json:"name"`
+	Values []string `json:"values"`
 }
 type Operation struct {
 	Name     string    `json:"name"`
@@ -59,9 +67,15 @@ type Field struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
+
+// Endpoint binds an operation to HTTP. Every endpoint names the permission its
+// caller must hold; Public is an explicit, visible exception for callers that
+// cannot carry credentials (health probes, signed provider callbacks).
 type Endpoint struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
+	Method     string `json:"method"`
+	Path       string `json:"path"`
+	Permission string `json:"permission,omitempty"`
+	Public     bool   `json:"public,omitempty"`
 }
 type Ownership struct {
 	Owner  string `json:"owner"`
@@ -79,6 +93,23 @@ var pkgName = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 var fieldName = regexp.MustCompile(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$`)
 var modulePath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~/-]*$`)
 var literalSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var permissionName = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$`)
+var vocabularyValue = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$`)
+
+// FieldTypes are the built-in field types. A module's vocabularies add more.
+var FieldTypes = []string{"string", "decimal", "money", "bool", "int64", "uuid", "timestamp"}
+
+func builtinType(t string) bool {
+	for _, b := range FieldTypes {
+		if b == t {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultPermission is the permission an endpoint gets unless one is named.
+func DefaultPermission(module, operation string) string { return module + "." + operation }
 
 func New(name, module string) Manifest {
 	return Manifest{SchemaVersion: SchemaVersion, ToolVersion: Version, Policy: Policy, Service: name, GoModule: module, Capabilities: []Capability{}, Modules: []Module{}}
@@ -115,6 +146,10 @@ func Normalize(m *Manifest) {
 		if m.Modules[i].Operations == nil {
 			m.Modules[i].Operations = []Operation{}
 		}
+		if len(m.Modules[i].Vocabularies) == 0 {
+			m.Modules[i].Vocabularies = nil
+		}
+		sort.Slice(m.Modules[i].Vocabularies, func(a, b int) bool { return m.Modules[i].Vocabularies[a].Name < m.Modules[i].Vocabularies[b].Name })
 		sort.Slice(m.Modules[i].Operations, func(a, b int) bool { return m.Modules[i].Operations[a].Name < m.Modules[i].Operations[b].Name })
 		for j := range m.Modules[i].Operations {
 			op := &m.Modules[i].Operations[j]
@@ -143,7 +178,7 @@ func ValidateOperationName(name string) error {
 	return nil
 }
 func ValidateModuleName(name string) error {
-	if !pkgName.MatchString(name) || token.Lookup(name).IsKeyword() || name == "init" || name == "main" || name == "internal" || name == "bootstrap" || name == "platform" || name == "vendor" || name == "testdata" || name == "http" || name == "httpx" {
+	if !pkgName.MatchString(name) || token.Lookup(name).IsKeyword() || name == "init" || name == "main" || name == "internal" || name == "bootstrap" || name == "platform" || name == "vendor" || name == "testdata" || name == "http" || name == "httpx" || name == "access" || name == "logger" || name == "auth" {
 		return Fail("INPUT002", "invalid or reserved business module name: "+name, "Use one lowercase Go package name, such as payments.")
 	}
 	return nil
@@ -201,6 +236,9 @@ func Validate(m Manifest) (err error) {
 			return Fail("CONFIG002", "duplicate module: "+mod.Name, "")
 		}
 		seen[mod.Name] = true
+		if err = ValidateVocabularies(mod.Vocabularies); err != nil {
+			return err
+		}
 		names := map[string]bool{}
 		for _, op := range mod.Operations {
 			if err = ValidateOperationName(op.Name); err != nil {
@@ -213,11 +251,18 @@ func Validate(m Manifest) (err error) {
 			if op.Kind != "command" && op.Kind != "query" {
 				return Fail("CONFIG004", "operation kind must be command or query", "")
 			}
-			if err = ValidateFields(op.Input); err != nil {
+			if err = ValidateFields(op.Input, mod.Vocabularies); err != nil {
 				return err
 			}
-			if err = ValidateFields(op.Output); err != nil {
+			if err = ValidateFields(op.Output, mod.Vocabularies); err != nil {
 				return err
+			}
+			if op.Kind == "query" {
+				for _, f := range op.Input {
+					if f.Type == "money" {
+						return Fail("INPUT005", "query input "+f.Name+" cannot be money", "Money travels as a JSON object; use a command, or query by amount:decimal and currency:string.")
+					}
+				}
 			}
 			if op.Endpoint != nil {
 				want := "POST"
@@ -230,13 +275,69 @@ func Validate(m Manifest) (err error) {
 				if err = ValidateRoute(op); err != nil {
 					return err
 				}
+				if err = ValidateAccess(*op.Endpoint); err != nil {
+					return err
+				}
 				mux.HandleFunc(op.Endpoint.Method+" "+op.Endpoint.Path, func(http.ResponseWriter, *http.Request) {})
 			}
 		}
 	}
 	return nil
 }
-func ValidateFields(fields []Field) error {
+
+// ValidateAccess requires exactly one of a permission or an explicit public mark.
+func ValidateAccess(e Endpoint) error {
+	if e.Public {
+		if e.Permission != "" {
+			return Fail("AUTH002", "a public endpoint cannot also name a permission", "Choose --public or --permission.")
+		}
+		return nil
+	}
+	if !permissionName.MatchString(e.Permission) {
+		return Fail("AUTH001", "endpoint permission must look like module.action: "+e.Permission, "Example: payments.submit-transfer. Every endpoint names the permission its caller must hold.")
+	}
+	return nil
+}
+
+// ValidateVocabularies checks a module's closed value sets.
+func ValidateVocabularies(vocabularies []Vocabulary) error {
+	types := map[string]bool{}
+	for _, v := range vocabularies {
+		if err := ValidateName(v.Name); err != nil {
+			return err
+		}
+		if builtinType(v.Name) || types[Export(v.Name)] {
+			return Fail("VOCAB001", "vocabulary name is a built-in type or a duplicate: "+v.Name, "")
+		}
+		types[Export(v.Name)] = true
+		if len(v.Values) == 0 {
+			return Fail("VOCAB002", "vocabulary has no values: "+v.Name, "")
+		}
+		values := map[string]bool{}
+		for _, value := range v.Values {
+			if !vocabularyValue.MatchString(value) {
+				return Fail("VOCAB002", "vocabulary values must be lowercase words joined by _ or -: "+value, "Example: in_review")
+			}
+			if values[Export(value)] {
+				return Fail("VOCAB002", "duplicate vocabulary value: "+value, "")
+			}
+			values[Export(value)] = true
+		}
+	}
+	return nil
+}
+
+// FindVocabulary is the module vocabulary named t, if any.
+func FindVocabulary(vocabularies []Vocabulary, t string) (Vocabulary, bool) {
+	for _, v := range vocabularies {
+		if v.Name == t {
+			return v, true
+		}
+	}
+	return Vocabulary{}, false
+}
+
+func ValidateFields(fields []Field, vocabularies []Vocabulary) error {
 	seen := map[string]bool{}
 	for _, f := range fields {
 		if !fieldName.MatchString(f.Name) {
@@ -247,15 +348,13 @@ func ValidateFields(fields []Field) error {
 			return Fail("INPUT004", "duplicate or reserved field name: "+f.Name, "")
 		}
 		seen[goName] = true
-		switch f.Type {
-		case "string", "money", "bool", "int64":
-		default:
-			return Fail("INPUT005", "unsupported field type: "+f.Type, "Supported types: string, money (decimal string), bool, int64.")
+		if _, vocabulary := FindVocabulary(vocabularies, f.Type); !builtinType(f.Type) && !vocabulary {
+			return Fail("INPUT005", "unsupported field type: "+f.Type, "Supported types: "+strings.Join(FieldTypes, ", ")+", or a vocabulary of the module (gsvc add vocabulary).")
 		}
 	}
 	return nil
 }
-func ParseFields(s string) ([]Field, error) {
+func ParseFields(s string, vocabularies []Vocabulary) ([]Field, error) {
 	fields := []Field{}
 	if strings.TrimSpace(s) == "" {
 		return fields, nil
@@ -267,7 +366,7 @@ func ParseFields(s string) ([]Field, error) {
 		}
 		fields = append(fields, Field{parts[0], parts[1]})
 	}
-	return fields, ValidateFields(fields)
+	return fields, ValidateFields(fields, vocabularies)
 }
 func ValidateRoute(op Operation) error {
 	p := op.Endpoint.Path
@@ -286,8 +385,8 @@ func ValidateRoute(op Operation) error {
 		if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
 			n := strings.TrimSuffix(strings.TrimPrefix(s, "{"), "}")
 			f, ok := inputs[n]
-			if op.Kind != "query" || !ok || f.Type != "string" || vars[n] {
-				return Fail("ROUTE004", "path variables require unique string inputs on a query: "+s, "")
+			if op.Kind != "query" || !ok || (f.Type != "string" && f.Type != "uuid") || vars[n] {
+				return Fail("ROUTE004", "path variables require unique string or uuid inputs on a query: "+s, "")
 			}
 			vars[n] = true
 		} else if !literalSegment.MatchString(s) {
@@ -310,9 +409,19 @@ func Export(s string) string {
 	return b.String()
 }
 func Stem(s string) string { return strings.ReplaceAll(s, "-", "_") }
+
+// GoType is the application type of a built-in field type. Vocabulary types
+// are domain types, named by the generator.
 func GoType(t string) string {
-	if t == "money" {
+	switch t {
+	case "decimal":
 		return "string"
+	case "money":
+		return "money.Money"
+	case "uuid":
+		return "id.UUID"
+	case "timestamp":
+		return "time.Time"
 	}
 	return t
 }

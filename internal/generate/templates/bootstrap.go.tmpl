@@ -1,23 +1,33 @@
 package bootstrap
 
 import (
+ "log/slog"
  "net/http"
+
+ "{{.Project.GoModule}}/internal/platform/auth"
  "{{.Project.GoModule}}/internal/platform/httpx"
  {{range .Project.Modules}}"{{$.Project.GoModule}}/internal/{{.Name}}"
  {{end}}
 )
 
+// Dependencies is everything the routes need. Access decides who may call each
+// endpoint: its zero value refuses every protected endpoint with 503 until Wire
+// sets it. Logger defaults to slog.Default().
 type Dependencies struct {
+ Access auth.Access
+ Logger *slog.Logger
  {{range .Project.Modules}}{{export .Name}} {{.Name}}.Dependencies
  {{end}}
 }
 
+// NewHandler is the service's HTTP surface: liveness, every module endpoint,
+// correlation IDs, panic recovery and one access log line per request.
 func NewHandler(deps Dependencies) http.Handler {
  mux := http.NewServeMux()
  mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
   httpx.JSON(w, http.StatusOK, map[string]string{"status":"ok"})
  })
- {{range .Project.Modules}}{{.Name}}.Register(mux, deps.{{export .Name}})
+ {{range .Project.Modules}}{{.Name}}.Register(mux, deps.Access, deps.{{export .Name}})
  {{end}}
- return httpx.Recover(mux)
+ return httpx.Observe(deps.Logger, mux)
 }

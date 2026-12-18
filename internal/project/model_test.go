@@ -14,7 +14,7 @@ func TestModelValidation(t *testing.T) {
 		}
 	}
 	for _, spec := range []string{"id:float64", "id:string,id:string", "validate:string", "bad-field:string", "incomplete", "id:string:optional"} {
-		if _, err := ParseFields(spec); err == nil {
+		if _, err := ParseFields(spec, nil); err == nil {
 			t.Errorf("accepted fields %q", spec)
 		}
 	}
@@ -57,8 +57,8 @@ func TestCapabilityValidation(t *testing.T) {
 func TestRoutesConflict(t *testing.T) {
 	m := New("demo", "example.com/demo")
 	m.Modules = []Module{{Name: "billing", Operations: []Operation{
-		{Name: "find-one", Kind: "query", Input: []Field{{Name: "id", Type: "string"}}, Endpoint: &Endpoint{Method: "GET", Path: "/items/{id}"}},
-		{Name: "find-two", Kind: "query", Input: []Field{{Name: "key", Type: "string"}}, Endpoint: &Endpoint{Method: "GET", Path: "/items/{key}"}},
+		{Name: "find-one", Kind: "query", Input: []Field{{Name: "id", Type: "string"}}, Endpoint: &Endpoint{Method: "GET", Path: "/items/{id}", Permission: "billing.find-one"}},
+		{Name: "find-two", Kind: "query", Input: []Field{{Name: "key", Type: "string"}}, Endpoint: &Endpoint{Method: "GET", Path: "/items/{key}", Permission: "billing.find-two"}},
 	}}}
 	if Validate(m) == nil {
 		t.Fatal("overlapping patterns accepted")

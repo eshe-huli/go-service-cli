@@ -270,7 +270,7 @@ func TestGeneratorCheckerAndGeneratedBuildAgree(t *testing.T) {
 	}
 	for _, tc := range []struct{ kind, name, in, out, path string }{
 		{"command", "create-payment", "amount:money,currency:string,enabled:bool,count:int64", "payment_id:string", "/payments"},
-		{"query", "get-payment", "id:string,page:int64,verbose:bool,amount:money", "payment_id:string,status:string", "/payments/{id}"},
+		{"query", "get-payment", "id:string,page:int64,verbose:bool,amount:decimal", "payment_id:string,status:string", "/payments/{id}"},
 		{"query", "list-payments", "", "", "/payments"},
 		{"command", "refresh-payments", "", "", "/payments/refresh"},
 	} {

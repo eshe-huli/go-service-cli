@@ -11,7 +11,7 @@ contracts are available and approved.
 ## The implementation
 
 `internal/project` defines the service model, typed capability and recipe catalogs,
-explicit v0.1-to-v0.2 migration, fixed policy description, strict validation,
+explicit v0.1/v0.2-to-v0.3 migrations, fixed policy description, strict validation,
 ownership model, plan IDs, guarded writer, and recovery journal.
 
 `internal/generate` embeds templates, renders the model, formats Go source, and labels
@@ -35,17 +35,19 @@ future reviewed version, without importing a framework into business entities.
 
 ```
 cmd/api/main.go                         developer: process lifecycle
-internal/bootstrap/wire.go             developer: explicit adapter composition
+internal/bootstrap/wire.go             developer: adapter composition and role table
 internal/bootstrap/routes_gen.go       managed: service registration
+internal/bootstrap/server_gen.go       managed: settings, logger, access, serving
 internal/payments/module.go            developer: module factories
 internal/payments/module_gen.go        managed: typed operation wiring
 internal/payments/internal/domain/     developer: business invariants
+  vocabulary_gen.go                    managed: closed value sets
 internal/payments/internal/app/        developer: operations, ports, tests
   create_payment_contract_gen.go       managed: operation input/output contract
 internal/payments/internal/adapter/
-  httpapi/routes_gen.go                managed: HTTP binding
+  httpapi/routes_gen.go                managed: wire types, mappers, access, binding
   postgres/                           developer: approved persistence boundary
-internal/platform/{fault,httpx,validate}/ managed helpers and their tests
+internal/platform/{auth,config,fault,httpx,id,money,validate}/ managed helpers
 internal/platform/<capability>/          managed capability contracts and tests
 gsvc.json                             managed live model
 .gsvc/ownership.json                   managed ownership metadata
@@ -61,22 +63,30 @@ without importing private application packages. No runtime DI container is neede
 ## Intentional limits
 
 The HTTP profile supports POST commands, GET queries, clean literal paths and
-single-segment string path variables. It does not support wildcards, arbitrary route
-plugins, streaming, uploads, gRPC, GraphQL or WebSockets. Inputs are required scalar
-string/money/bool/int64 fields; optional/nested/list fields require a schema extension.
+single-segment string or uuid path variables. It does not support wildcards, arbitrary
+route plugins, streaming, uploads, gRPC, GraphQL or WebSockets. Inputs are required
+scalar fields: string, decimal, money, bool, int64, uuid, timestamp, or a module
+vocabulary; optional/nested/list fields require a schema extension.
 
-Money is a decimal string. Syntax is validated on input; currency, rounding, precision,
-arithmetic and business meaning are not implemented by the scaffold.
+Money is int64 minor units with a currency (XOF, XAF and GNF have no minor unit; NGN,
+GHS, KES, MAD, USD, EUR and GBP have two). Its wire form is
+`{"amount":"19.99","currency":"USD"}`; an amount with more decimals than its currency
+allows is refused, never rounded, and arithmetic across currencies fails. `decimal` is
+a separate exact-decimal string for rates and quantities, with no arithmetic.
 
-No authentication, authorization, database client, migration engine, outbox, broker,
-tenant context or identity client is silently faked. A capability recipe may generate
+Every generated endpoint checks a caller and a permission through `auth.Access`,
+which refuses with 503 until it is wired. Local developer identity is refused outside
+`APP_ENV=development` on loopback; bearer tokens need the `oidc-auth` recipe and a
+real issuer. No database client, migration engine, outbox, broker, tenant context or
+identity client is silently faked. A capability recipe may generate
 typed contracts for one of these boundaries, but status `declared` never means the
 adapter, credential, durable store, worker, deployment, or actor flow exists. The empty
 PostgreSQL package marks the approved adapter location, not functioning persistence.
 
-The generated HTTP process sets server timeouts and supports graceful shutdown. This
-is not a production readiness claim, an authentication substitute, or a guarantee that
-application operations honor cancellation. Health reports liveness only.
+The generated server validates its settings at boot, sets server timeouts, writes one
+JSON access log line per request with its correlation ID, and shuts down gracefully.
+This is not a production readiness claim or a guarantee that application operations
+honor cancellation. Health reports liveness only.
 
 ## Agent drift controls
 
@@ -86,7 +96,8 @@ manifest; rendering derives their files, so recipe names are not a second source
 state. Ownership makes application idempotent and safe to rerun. The checker reports
 drift. Capability declarations open only catalog-owned consumer imports, extension
 roots, and exact external import families; undeclared paths remain rejected. Strict
-verification distinguishes operation scaffolds from completed business work, while
+verification distinguishes operation scaffolds from completed business work and
+reports test gaps without failing on them, while
 `CAPABILITY004` keeps its source-structure result visibly separate from runtime proof.
 Catalog-declared capability dependencies are also validated before rendering, so a
 composition cannot silently generate source that imports an undeclared primitive.
@@ -99,8 +110,9 @@ the state. This project makes no tamper-proof or security-sandbox claim.
 
 ## Extension order
 
-The v0.2 catalog deliberately starts with six narrow contracts and two compositions,
-not a general plugin system. The next useful additions remain real PostgreSQL and
+The catalog has seven narrow contracts and three compositions, not a general plugin
+system. `oidc-auth` is the first that generates a working adapter, because bearer-token
+verification has one correct shape and a maintained library. The next useful additions remain real PostgreSQL and
 broker vertical slices with transaction, restart, and integration tests; recipe
 catalog growth should follow proven service needs. Versioned API schema/export,
 contract removal, further migrations, and concrete security/platform adapters remain

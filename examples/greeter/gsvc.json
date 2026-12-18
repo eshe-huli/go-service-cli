@@ -1,7 +1,7 @@
 {
-  "schema_version": 2,
-  "tool_version": "0.2.0",
-  "policy": "go-service/v2",
+  "schema_version": 3,
+  "tool_version": "0.3.0",
+  "policy": "go-service/v3",
   "service": "greeter",
   "go_module": "example.com/greeter",
   "capabilities": [],
@@ -26,7 +26,8 @@
           ],
           "endpoint": {
             "method": "GET",
-            "path": "/greetings/{name}"
+            "path": "/greetings/{name}",
+            "permission": "greetings.greet-person"
           }
         }
       ]
