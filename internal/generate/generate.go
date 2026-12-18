@@ -89,7 +89,7 @@ func appType(m project.Module, t string) string {
 func wireType(t string) string {
 	switch t {
 	case "money":
-		return "httpx.Money"
+		return "gsvchttpx.Money"
 	case "bool", "int64":
 		return t
 	}
@@ -117,11 +117,11 @@ func decodeField(m project.Module, f project.Field) string {
 	case "money":
 		return fmt.Sprintf("in.%s, err = req.%s.Value()\nfields.Check(%q, err)", x, x, n)
 	case "uuid":
-		return fmt.Sprintf("in.%s, err = httpx.ParseUUID(req.%s)\nfields.Check(%q, err)", x, x, n)
+		return fmt.Sprintf("in.%s, err = gsvchttpx.ParseUUID(req.%s)\nfields.Check(%q, err)", x, x, n)
 	case "timestamp":
-		return fmt.Sprintf("in.%s, err = httpx.ParseTime(req.%s)\nfields.Check(%q, err)", x, x, n)
+		return fmt.Sprintf("in.%s, err = gsvchttpx.ParseTime(req.%s)\nfields.Check(%q, err)", x, x, n)
 	case "decimal":
-		return fmt.Sprintf("in.%s = req.%s\nfields.Check(%q, httpx.CheckDecimal(req.%s))", x, x, n, x)
+		return fmt.Sprintf("in.%s = req.%s\nfields.Check(%q, gsvchttpx.CheckDecimal(req.%s))", x, x, n, x)
 	}
 	if _, ok := vocabulary(m, f.Type); ok {
 		return fmt.Sprintf("in.%s, err = domain.Parse%s(req.%s)\nfields.Check(%q, err)", x, project.Export(f.Type), x, n)
@@ -134,11 +134,11 @@ func encodeField(m project.Module, f project.Field) string {
 	x := "out." + project.Export(f.Name)
 	switch f.Type {
 	case "money":
-		return "httpx.MoneyFrom(" + x + ")"
+		return "gsvchttpx.MoneyFrom(" + x + ")"
 	case "uuid":
 		return x + ".String()"
 	case "timestamp":
-		return "httpx.FormatTime(" + x + ")"
+		return "gsvchttpx.FormatTime(" + x + ")"
 	}
 	if _, ok := vocabulary(m, f.Type); ok {
 		return "string(" + x + ")"
@@ -153,21 +153,21 @@ func bindQuery(m project.Module, op project.Operation) string {
 		n, x := f.Name, project.Export(f.Name)
 		if pathField(op, f) {
 			if f.Type == "uuid" {
-				fmt.Fprintf(&b, "input.%s, err = httpx.ParseUUID(r.PathValue(%q))\nfields.Check(%q, err)\n", x, n, n)
+				fmt.Fprintf(&b, "input.%s, err = gsvchttpx.ParseUUID(r.PathValue(%q))\nfields.Check(%q, err)\n", x, n, n)
 			} else {
 				fmt.Fprintf(&b, "input.%s = r.PathValue(%q)\n", x, n)
 			}
 			continue
 		}
 		if v, ok := vocabulary(m, f.Type); ok {
-			fmt.Fprintf(&b, "if s, err := httpx.String(q, %q); err != nil {\nfields.Check(%q, err)\n} else {\ninput.%s, err = domain.Parse%s(s)\nfields.Check(%q, err)\n}\n", n, n, x, project.Export(v.Name), n)
+			fmt.Fprintf(&b, "if s, err := gsvchttpx.String(q, %q); err != nil {\nfields.Check(%q, err)\n} else {\ninput.%s, err = domain.Parse%s(s)\nfields.Check(%q, err)\n}\n", n, n, x, project.Export(v.Name), n)
 			continue
 		}
 		fn := map[string]string{"int64": "Int64", "bool": "Bool", "uuid": "UUID", "timestamp": "Time", "decimal": "Decimal"}[f.Type]
 		if fn == "" {
 			fn = "String"
 		}
-		fmt.Fprintf(&b, "input.%s, err = httpx.%s(q, %q)\nfields.Check(%q, err)\n", x, fn, n, n)
+		fmt.Fprintf(&b, "input.%s, err = gsvchttpx.%s(q, %q)\nfields.Check(%q, err)\n", x, fn, n, n)
 	}
 	return b.String()
 }
@@ -176,13 +176,13 @@ func bindQuery(m project.Module, op project.Operation) string {
 func validateField(m project.Module, f project.Field) string {
 	n, x := f.Name, "in."+project.Export(f.Name)
 	check := func(cond, message string) string {
-		return fmt.Sprintf("if %s {\nfields = append(fields, fault.FieldError{Field: %q, Message: %q})\n}", cond, n, message)
+		return fmt.Sprintf("if %s {\nfields = append(fields, gsvcfault.FieldError{Field: %q, Message: %q})\n}", cond, n, message)
 	}
 	switch f.Type {
 	case "string":
 		return check("strings.TrimSpace("+x+") == \"\"", "is required")
 	case "decimal":
-		return check("!validate.Decimal("+x+")", "must be a decimal string, such as 1.25")
+		return check("!gsvcvalidate.Decimal("+x+")", "must be a decimal string, such as 1.25")
 	case "money":
 		return check("!"+x+".Valid()", "must be an amount in a supported currency")
 	case "uuid", "timestamp":
@@ -257,7 +257,7 @@ func sampleMismatch(m project.Module, f project.Field) string {
 	case "uuid":
 		return x + ".String() != " + strconv.Quote(sampleUUID)
 	case "timestamp":
-		return "httpx.FormatTime(" + x + ") != " + strconv.Quote(sampleTime)
+		return "gsvchttpx.FormatTime(" + x + ") != " + strconv.Quote(sampleTime)
 	case "int64", "bool":
 		return x + " != " + fmt.Sprint(sample(m, f))
 	}

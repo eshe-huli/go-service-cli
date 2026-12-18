@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "tool_version": "0.3.0",
+  "tool_version": "0.3.1",
   "policy": "go-service/v3",
   "service": "greeter",
   "go_module": "example.com/greeter",

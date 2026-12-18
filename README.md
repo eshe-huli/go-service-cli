@@ -9,7 +9,7 @@ The CLI owns structural decisions. Developers and agents own business behavior.
 Generated services are ordinary Go: explicit constructors, typed application calls,
 standard HTTP interfaces, and no reflection-based dependency injection container.
 
-**Status: v0.3.0.** Scaffolding, explicit contract updates, ownership-safe writes,
+**Status: v0.3.1.** Scaffolding, explicit contract updates, ownership-safe writes,
 typed capability recipes, machine-readable discovery, drift checks, and a working
 example are implemented. Generated services check every caller and permission before
 reading a request, validate their settings at boot, carry exact money and typed IDs,
@@ -271,6 +271,6 @@ independent tests. `docs/validation.md` records the checks run for v0.2.0.
 
 The canonical source remote is `github.com/eshe-huli/go-service-cli`, while the Go
 module identity remains deliberately local until a public module path and license are
-approved, so build a release from its tag: `git checkout v0.3.0 && go build -o
+approved, so build a release from its tag: `git checkout v0.3.1 && go build -o
 bin/gsvc ./cmd/gsvc`. Source CI is included. No published Go module or required
 branch-protection rule is claimed by this source tree.

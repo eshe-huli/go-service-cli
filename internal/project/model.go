@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const Version = "0.3.0"
+const Version = "0.3.1"
 const SchemaVersion = 3
 const Policy = "go-service/v3"
 const ManifestPath = "gsvc.json"
@@ -417,9 +417,9 @@ func GoType(t string) string {
 	case "decimal":
 		return "string"
 	case "money":
-		return "money.Money"
+		return "gsvcmoney.Money"
 	case "uuid":
-		return "id.UUID"
+		return "gsvcid.UUID"
 	case "timestamp":
 		return "time.Time"
 	}

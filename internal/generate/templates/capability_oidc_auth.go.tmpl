@@ -15,7 +15,7 @@ import (
 
  "github.com/coreos/go-oidc/v3/oidc"
 
- "{{.Project.GoModule}}/internal/platform/auth"
+ gsvcauth "{{.Project.GoModule}}/internal/platform/auth"
 )
 
 // Verifier checks "Bearer <token>" Authorization headers.
@@ -37,20 +37,20 @@ func New(ctx context.Context, issuer, audience, rolesClaim string) (*Verifier, e
 
 // Authenticate verifies the token and reads the caller's subject and roles.
 // Every failure is ErrUnauthenticated: the client learns nothing about why.
-func (v *Verifier) Authenticate(ctx context.Context, authorization string) (auth.Principal, error) {
+func (v *Verifier) Authenticate(ctx context.Context, authorization string) (gsvcauth.Principal, error) {
  token, ok := strings.CutPrefix(authorization, "Bearer ")
  if !ok || strings.TrimSpace(token) == "" {
-  return auth.Principal{}, auth.ErrUnauthenticated
+  return gsvcauth.Principal{}, gsvcauth.ErrUnauthenticated
  }
  verified, err := v.verifier.Verify(ctx, token)
  if err != nil {
-  return auth.Principal{}, auth.ErrUnauthenticated
+  return gsvcauth.Principal{}, gsvcauth.ErrUnauthenticated
  }
  var claims map[string]any
  if err := verified.Claims(&claims); err != nil {
-  return auth.Principal{}, auth.ErrUnauthenticated
+  return gsvcauth.Principal{}, gsvcauth.ErrUnauthenticated
  }
- return auth.Principal{Subject: verified.Subject, Roles: roles(claims[v.rolesClaim])}, nil
+ return gsvcauth.Principal{Subject: verified.Subject, Roles: roles(claims[v.rolesClaim])}, nil
 }
 
 // roles reads a list of role names, or the keys of an object of roles (as

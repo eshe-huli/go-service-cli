@@ -54,6 +54,11 @@ gsvc.json                             managed live model
 AGENTS.md                             managed agent contract
 ```
 
+Managed files share packages with developer files, so they import the platform
+packages under reserved names: `gsvcauth`, `gsvcconfig`, `gsvcfault`, `gsvchttpx`,
+`gsvcid`, `gsvcmoney` and `gsvcvalidate`. A developer file may declare `config`,
+`auth` or `validate` in the same package; its own imports keep the plain names.
+
 Nested internal packages provide Go import boundaries between business modules.
 Layer policy further restricts imports inside each module. Application code uses
 consumer-owned interfaces injected through operation-specific dependency structs.

@@ -153,7 +153,13 @@ type upgradeReport struct {
 	Steps    []string `json:"steps"`
 }
 
-func upgradeSteps(released []string) []string {
+// aliasStep explains the one change gsvc 0.3.1 makes to generated code.
+const aliasStep = "Generated files import the platform packages auth, config, fault, httpx, id, money and validate as gsvcauth, gsvcconfig, gsvcfault, gsvchttpx, gsvcid, gsvcmoney and gsvcvalidate, so names your code declares in the same package (a config type in bootstrap, a validate function in app) no longer collide with them. Your files and the wire contract are unchanged."
+
+func upgradeSteps(from string, released []string) []string {
+	if project.SameContract(from) {
+		return []string{aliasStep}
+	}
 	steps := []string{
 		"Every endpoint now names a permission (default module.operation) and verifies the caller before reading the request. Until bootstrap.Wire sets Dependencies.Access, protected endpoints answer 503 \"access control is not configured\". Set it with bootstrap.NewAccess (AUTH_MODE=local on a developer machine; gsvc recipe oidc-auth for bearer tokens), or mark an endpoint that cannot carry credentials with gsvc change endpoint NAME --module MODULE --public.",
 		"Fields of type money became decimal: the same decimal string on the wire. Change a field to money when its contract should carry an exact amount with its currency, {\"amount\":\"19.99\",\"currency\":\"USD\"}.",
@@ -161,6 +167,7 @@ func upgradeSteps(released []string) []string {
 		"Failures keep their meaning: 415 for a body that is not application/json, 422 for fault.RuleViolated, 503 for fault.Unavailable; error bodies list every invalid input in fields[]. Each response carries X-Correlation-ID and each request writes one access log line.",
 		"cmd/api/main.go and internal/bootstrap/wire.go are unchanged. To validate settings at boot like a new service, use bootstrap.LoadConfig, bootstrap.NewLogger and bootstrap.Serve from main, and pass cfg to Wire (gsvc init in a scratch directory shows both files).",
 	}
+	steps = append(steps, aliasStep)
 	if len(released) > 0 {
 		steps = append(steps, "Operation test scaffolds are no longer generated. These files stay as they are and are now ordinary developer files: "+strings.Join(released, ", ")+".")
 	}
@@ -266,7 +273,7 @@ func execute(ctx context.Context, p parsed) (any, int, error) {
 		result := value.(mutationResult)
 		result.Upgrade = &upgradeReport{From: from, To: project.Version, Released: released, Steps: []string{}}
 		if !current {
-			result.Upgrade.Steps = upgradeSteps(released)
+			result.Upgrade.Steps = upgradeSteps(from, released)
 		}
 		return result, exit, nil
 	}

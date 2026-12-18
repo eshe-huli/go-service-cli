@@ -1,14 +1,14 @@
 {
   "schema_version": 3,
-  "tool_version": "0.3.0",
-  "manifest_sha256": "63f6f39f80cf01204b63a514778f3860068610a47032ea214327cb71a2d10e40",
+  "tool_version": "0.3.1",
+  "manifest_sha256": "ec5c82e305caf27a868bcca106be1b4e8dc52d2fa441e495cad7b058156e1030",
   "files": {
     ".gitignore": {
       "owner": "developer"
     },
     "AGENTS.md": {
       "owner": "generated",
-      "sha256": "e8fa75f31572bca0ffb7b7273f1b9bb346f1a2b04c9247534398c1da795153d3"
+      "sha256": "92e36b6e1c8f2fff2e4c91bc8e8ce3c0758e517cc9014565a48e868334ddb963"
     },
     "CLAUDE.md": {
       "owner": "generated",
@@ -28,26 +28,26 @@
     },
     "internal/bootstrap/routes_gen.go": {
       "owner": "generated",
-      "sha256": "484eabec5bc1895432aff8c38530a62b12ed6bac1112188c91855097e49ed6ee"
+      "sha256": "0801b95de6f556db205ca217a20c0f1eac1d6cfa55938ea42297a8e95cac1f81"
     },
     "internal/bootstrap/routes_gen_test.go": {
       "owner": "generated",
-      "sha256": "6c9d106beec66584319e2fd813bf81949ef43192661695c604752a1f9799a4b8"
+      "sha256": "94ca7a4c5776c47fa2ef173580d65bc25a8bafde915ce08cb8d597df879e0dca"
     },
     "internal/bootstrap/server_gen.go": {
       "owner": "generated",
-      "sha256": "20a3fdad72879368777d58cfd95aa23a04e0bc2905916bd638e0acefb950292a"
+      "sha256": "f49f6f3c71153b07ca7b7fdf108c191cb2cf18c3e7fb733650a0cbb215ed94b0"
     },
     "internal/bootstrap/wire.go": {
       "owner": "developer"
     },
     "internal/greetings/internal/adapter/httpapi/routes_gen.go": {
       "owner": "generated",
-      "sha256": "8f6306f1f43d443bb89c9da0951c3941e2bb553cf6bd3baba2b1f5726ac28901"
+      "sha256": "b3745b739ee25cc534f7b9173f79ed967e088ac9288e29caeedb5aa6235c7a69"
     },
     "internal/greetings/internal/adapter/httpapi/routes_gen_test.go": {
       "owner": "generated",
-      "sha256": "0d61d66401de8cf30ef80dcdcdcf1df8a6a14dbf16579573fd9c27c691d13825"
+      "sha256": "a5c3a8bb6468ebfeaa73b239f5338bb962fdd95f25dba1b990cbf169135e10b1"
     },
     "internal/greetings/internal/adapter/postgres/doc.go": {
       "owner": "developer"
@@ -60,7 +60,7 @@
     },
     "internal/greetings/internal/app/greet_person_contract_gen.go": {
       "owner": "generated",
-      "sha256": "4e122ffd8c650fe9585be4c016007d83488f93d3a5695bee629bda2fe03ddbfc"
+      "sha256": "b8d13e28da290393f226b840708dd1a09a701de95dbfd57568d39c3fe1c049b2"
     },
     "internal/greetings/internal/domain/doc.go": {
       "owner": "developer"
@@ -70,47 +70,47 @@
     },
     "internal/greetings/module_gen.go": {
       "owner": "generated",
-      "sha256": "77f616e253344f39c21f4687c525a44637f9cd9c4f09414e28891e40ca07f31d"
+      "sha256": "6fcaed871ef37f64d7b97390940babf09e580d508c1a28fff6b6ef8ca3da696d"
     },
     "internal/platform/auth/auth.go": {
       "owner": "generated",
-      "sha256": "1359c6c2504bb9dfd9bbcfd5369662746ddce4998836efaeee4b8408eecf33bf"
+      "sha256": "24bc572a750c5ac04898db4536017146e570dd7ccfacf7f2e4f173d8ce542471"
     },
     "internal/platform/config/config.go": {
       "owner": "generated",
-      "sha256": "bd6193fc2b34321bad40e00a6392e02637b6958a56ba21a32dd861c444982ece"
+      "sha256": "21c0ed51cc6e3c08404408909c6ec6d01eb9f8d4a0055899168234e1d9ee5ac3"
     },
     "internal/platform/fault/fault.go": {
       "owner": "generated",
-      "sha256": "f8f573af41a8ec65863f6424052fa07305de1714034e400b516b6764b3148823"
+      "sha256": "d1b66c5fc413f373a1dbf77493952346eb285570bcd7fb69155c9cfaaa8708cc"
     },
     "internal/platform/fault/fault_test.go": {
       "owner": "generated",
-      "sha256": "8eb61012fa80d01895c58e6cf8f5ad05188dceef0420718ee6979d16de7c8b1e"
+      "sha256": "49a714363def5fb3ec29e0dcabed9664b54bd72dc68c798132205e0101ab8240"
     },
     "internal/platform/httpx/httpx.go": {
       "owner": "generated",
-      "sha256": "0e4e9d178750697c70cd0ee31fa29c4707e5f9eba361ef0edf44f4b896c92e2d"
+      "sha256": "fc09b7d8fcd66470d1363b4392cfeb9ae82070aea7a660497df76d3ffc8dbaf4"
     },
     "internal/platform/httpx/httpx_test.go": {
       "owner": "generated",
-      "sha256": "801b8a6b0a84e7bce539e882fb138606eb2d124c89e52c38d99c0ece779f49e6"
+      "sha256": "54f726fed6a2ff4d166d5da2527a5b5d5c70162b59bc9fb98a6e2bbd0d7a96ca"
     },
     "internal/platform/id/id.go": {
       "owner": "generated",
-      "sha256": "af35b2d9d7658b884ac3963da13edc160f4a6b3ce973c86a1d841bf395281806"
+      "sha256": "3cc46d7aa3a023aab6ba39ebceabc11bf285cc178d6bbf60471ab74d314ee942"
     },
     "internal/platform/money/money.go": {
       "owner": "generated",
-      "sha256": "ecd060baaf3d5620e3c68aae3bd0dbfec1e6c4667f98dbed5628956a3630ba97"
+      "sha256": "36319818f52799338ea2c33f900e73c095ecb5336f461870d7eaf9c07cd01bfe"
     },
     "internal/platform/validate/validate.go": {
       "owner": "generated",
-      "sha256": "28f2bb2ce7865529cbe7bcd7e88ab7916b8fdadd3911fc2f9275cd248e951c46"
+      "sha256": "89390b0ab069d0946177564a5ffc97bb48a440563c5f225ca855e558f49e3468"
     },
     "internal/platform/validate/validate_test.go": {
       "owner": "generated",
-      "sha256": "46c9dd8a8bddc9931b69fbdfcef2228c849704a975f607086760ccd709b4071d"
+      "sha256": "e2cfc8e7a917d8c6392da5e777bf5e70cc62919292fc26ee96c66fcf3b5f1f72"
     }
   }
 }

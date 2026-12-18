@@ -6,8 +6,8 @@ import (
 
  "{{.Project.GoModule}}/internal/{{.Module.Name}}/internal/app"
  {{$vocab := false}}{{range endpoints .Module}}{{if or (hasvocabulary $.Module .Input) (hasvocabulary $.Module .Output)}}{{$vocab = true}}{{end}}{{end}}{{if $vocab}}"{{.Project.GoModule}}/internal/{{.Module.Name}}/internal/domain"{{end}}
- "{{.Project.GoModule}}/internal/platform/auth"
- "{{.Project.GoModule}}/internal/platform/httpx"
+ gsvcauth "{{.Project.GoModule}}/internal/platform/auth"
+ gsvchttpx "{{.Project.GoModule}}/internal/platform/httpx"
 )
 {{range endpoints .Module}}
 type {{export .Name}}Runner interface {
@@ -17,7 +17,7 @@ type {{export .Name}}Runner interface {
 // Handlers are the module's operations and the access check every protected
 // endpoint runs before it reads the request.
 type Handlers struct {
- Access auth.Access
+ Access gsvcauth.Access
  {{range endpoints .Module}}{{export .Name}} {{export .Name}}Runner
  {{end}}
 }
@@ -31,7 +31,7 @@ type {{$name}}Request struct {
 
 func (req {{$name}}Request) input() (app.{{$name}}Input, error) {
  var in app.{{$name}}Input
- var fields httpx.Fields
+ var fields gsvchttpx.Fields
  {{if parses $.Module .Input}}var err error
  {{end}}{{range .Input}}{{decodefield $.Module .}}
  {{end}}return in, fields.Err()
@@ -52,25 +52,25 @@ func new{{$name}}Response(out app.{{$name}}Output) {{$name}}Response {
 func Register(mux *http.ServeMux, h Handlers) {
  {{range endpoints .Module}}{{$name := export .Name}}mux.HandleFunc("{{.Endpoint.Method}} {{.Endpoint.Path}}", func(w http.ResponseWriter, r *http.Request) {
   {{if permission .}}caller, err := h.Access.Check(r.Context(), r.Header.Get("Authorization"), {{quote (permission .)}})
-  httpx.NoteCaller(r.Context(), caller.Subject)
-  if err != nil { httpx.Fail(w, r, err); return }
-  ctx := auth.WithPrincipal(r.Context(), caller)
+  gsvchttpx.NoteCaller(r.Context(), caller.Subject)
+  if err != nil { gsvchttpx.Fail(w, r, err); return }
+  ctx := gsvcauth.WithPrincipal(r.Context(), caller)
   {{else}}// Public by an explicit manifest decision: no caller is verified here.
   ctx := r.Context()
   {{end}}{{if eq .Kind "command"}}var req {{$name}}Request
-  if err := httpx.DecodeJSON(w, r, &req{{range .Input}}, "{{.Name}}"{{end}}); err != nil { httpx.Fail(w, r, err); return }
+  if err := gsvchttpx.DecodeJSON(w, r, &req{{range .Input}}, "{{.Name}}"{{end}}); err != nil { gsvchttpx.Fail(w, r, err); return }
   input, err := req.input()
-  if err != nil { httpx.Fail(w, r, err); return }
-  {{else}}q, err := httpx.Query(r{{range queryfields .}}, "{{.Name}}"{{end}})
-  if err != nil { httpx.Fail(w, r, err); return }
+  if err != nil { gsvchttpx.Fail(w, r, err); return }
+  {{else}}q, err := gsvchttpx.Query(r{{range queryfields .}}, "{{.Name}}"{{end}})
+  if err != nil { gsvchttpx.Fail(w, r, err); return }
   var input app.{{$name}}Input
-  {{if .Input}}var fields httpx.Fields
-  {{bindquery $.Module .}}if err := fields.Err(); err != nil { httpx.Fail(w, r, err); return }
+  {{if .Input}}var fields gsvchttpx.Fields
+  {{bindquery $.Module .}}if err := fields.Err(); err != nil { gsvchttpx.Fail(w, r, err); return }
   {{end}}{{if not (queryfields .)}}_ = q
-  {{end}}{{end}}if err := input.Validate(); err != nil { httpx.Fail(w, r, err); return }
+  {{end}}{{end}}if err := input.Validate(); err != nil { gsvchttpx.Fail(w, r, err); return }
   output, err := h.{{$name}}.Execute(ctx, input)
-  if err != nil { httpx.Fail(w, r, err); return }
-  httpx.JSON(w, http.StatusOK, new{{$name}}Response(output))
+  if err != nil { gsvchttpx.Fail(w, r, err); return }
+  gsvchttpx.JSON(w, http.StatusOK, new{{$name}}Response(output))
  })
  {{end}}
 }

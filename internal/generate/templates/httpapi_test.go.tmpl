@@ -8,14 +8,14 @@ import (
  "testing"
 
  "{{.Project.GoModule}}/internal/{{.Module.Name}}/internal/app"
- "{{.Project.GoModule}}/internal/platform/auth"
- {{$http := false}}{{range endpoints .Module}}{{if hastype .Input "timestamp"}}{{$http = true}}{{end}}{{end}}{{if $http}}"{{.Project.GoModule}}/internal/platform/httpx"{{end}}
+ gsvcauth "{{.Project.GoModule}}/internal/platform/auth"
+ {{$http := false}}{{range endpoints .Module}}{{if hastype .Input "timestamp"}}{{$http = true}}{{end}}{{end}}{{if $http}}gsvchttpx "{{.Project.GoModule}}/internal/platform/httpx"{{end}}
 )
 
 // allowed is a verified caller holding every permission of this module.
-var allowed = auth.Access{
- Authenticator: auth.Local{Caller: auth.Principal{Subject: "route-test", Roles: []string{"route-test"}}},
- Authorizer: auth.RoleTable{"route-test": { {{range endpoints .Module}}{{if permission .}}{{quote (permission .)}}, {{end}}{{end}} }},
+var allowed = gsvcauth.Access{
+ Authenticator: gsvcauth.Local{Caller: gsvcauth.Principal{Subject: "route-test", Roles: []string{"route-test"}}},
+ Authorizer: gsvcauth.RoleTable{"route-test": { {{range endpoints .Module}}{{if permission .}}{{quote (permission .)}}, {{end}}{{end}} }},
 }
 {{range endpoints .Module}}{{$name := export .Name}}
 type fake{{$name}} struct { called bool; input app.{{$name}}Input }
@@ -24,7 +24,7 @@ func (f *fake{{$name}}) Execute(_ context.Context, in app.{{$name}}Input) (app.{
  return app.{{$name}}Output{}, nil
 }
 func Test{{$name}}Binding(t *testing.T) {
- serve := func(access auth.Access, fake *fake{{$name}}) *httptest.ResponseRecorder {
+ serve := func(access gsvcauth.Access, fake *fake{{$name}}) *httptest.ResponseRecorder {
   mux := http.NewServeMux()
   Register(mux, Handlers{Access: access, {{$name}}: fake})
   r := httptest.NewRequest("{{.Endpoint.Method}}", {{quote (sampleurl $.Module .)}}, strings.NewReader({{quote (samplebody $.Module .)}}))
@@ -34,11 +34,11 @@ func Test{{$name}}Binding(t *testing.T) {
   return w
  }
  {{if permission .}}denied := &fake{{$name}}{}
- if w := serve(auth.Access{}, denied); w.Code != http.StatusServiceUnavailable || denied.called {
+ if w := serve(gsvcauth.Access{}, denied); w.Code != http.StatusServiceUnavailable || denied.called {
   t.Fatalf("unwired access: status=%d called=%v", w.Code, denied.called)
  }
  forbidden := &fake{{$name}}{}
- if w := serve(auth.Access{Authenticator: allowed.Authenticator, Authorizer: auth.DenyAll{}}, forbidden); w.Code != http.StatusForbidden || forbidden.called {
+ if w := serve(gsvcauth.Access{Authenticator: allowed.Authenticator, Authorizer: gsvcauth.DenyAll{}}, forbidden); w.Code != http.StatusForbidden || forbidden.called {
   t.Fatalf("missing permission: status=%d called=%v", w.Code, forbidden.called)
  }
  {{end}}fake := &fake{{$name}}{}
