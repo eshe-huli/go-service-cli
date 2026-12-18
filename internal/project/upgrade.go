@@ -13,6 +13,11 @@ const legacyVersionV2 = "0.2.0"
 const legacySchemaV2 = 2
 const legacyPolicyV2 = "go-service/v2"
 
+// releasedV3 are the earlier gsvc releases of the current go-service/v3
+// contract. Their manifests are already current; upgrading regenerates the
+// files this release renders differently.
+var releasedV3 = []string{"0.3.0"}
+
 type legacyManifestV1 struct {
 	SchemaVersion int      `json:"schema_version"`
 	ToolVersion   string   `json:"tool_version"`
@@ -29,11 +34,12 @@ type versionProbe struct {
 }
 
 // LoadForUpgrade accepts the current format or one of the explicitly supported
-// older formats (gsvc 0.1.0 go-service/v1 and gsvc 0.2.0 go-service/v2). It
-// validates old ownership metadata before returning a current manifest for the
-// normal guarded Render -> BuildPlan -> Apply workflow. The manifest changes
-// keep every wire contract: money fields become decimal (the same decimal
-// string) and every endpoint gets its default permission.
+// older formats (gsvc 0.1.0 go-service/v1, gsvc 0.2.0 go-service/v2 and earlier
+// go-service/v3 releases). It validates old ownership metadata before returning
+// a current manifest for the normal guarded Render -> BuildPlan -> Apply
+// workflow. The manifest changes keep every wire contract: v1 and v2 money
+// fields become decimal (the same decimal string) and every endpoint gets its
+// default permission; a v3 manifest is already current and stays as it is.
 func LoadForUpgrade(root string) (Loaded, bool, error) {
 	b, ok, err := Read(root, ManifestPath)
 	if err != nil {
@@ -51,6 +57,7 @@ func LoadForUpgrade(root string) (Loaded, bool, error) {
 		return loaded, true, loadErr
 	}
 	var manifest Manifest
+	carry := true
 	switch {
 	case probe.SchemaVersion == legacySchemaV1 && probe.ToolVersion == legacyVersionV1 && probe.Policy == legacyPolicyV1:
 		var legacy legacyManifestV1
@@ -65,11 +72,21 @@ func LoadForUpgrade(root string) (Loaded, bool, error) {
 		if manifest.Capabilities == nil {
 			return Loaded{}, false, Fail("CAPABILITY001", "capabilities must be an explicit array", "Restore gsvc.json from version control.")
 		}
+	case probe.SchemaVersion == SchemaVersion && probe.Policy == Policy && contains(releasedV3, probe.ToolVersion):
+		if err = DecodeStrict(b, &manifest); err != nil {
+			return Loaded{}, false, Fail("CONFIG005", err.Error(), "The v"+probe.ToolVersion+" manifest must not contain undeclared fields.")
+		}
+		if manifest.Capabilities == nil {
+			return Loaded{}, false, Fail("CAPABILITY001", "capabilities must be an explicit array", "Restore gsvc.json from version control.")
+		}
+		carry = false
 	default:
-		return Loaded{}, false, Fail("UPGRADE001", "unsupported project contract version", "This CLI upgrades go-service/v1 (gsvc 0.1.0) and go-service/v2 (gsvc 0.2.0).")
+		return Loaded{}, false, Fail("UPGRADE001", "unsupported project contract version", "This CLI upgrades go-service/v1 (gsvc 0.1.0), go-service/v2 (gsvc 0.2.0) and go-service/v3 (gsvc "+strings.Join(releasedV3, ", ")+").")
 	}
 	manifest.SchemaVersion, manifest.ToolVersion, manifest.Policy = SchemaVersion, Version, Policy
-	carryContracts(&manifest)
+	if carry {
+		carryContracts(&manifest)
+	}
 	Normalize(&manifest)
 	if err = Validate(manifest); err != nil {
 		return Loaded{}, false, err
@@ -185,3 +202,16 @@ func validLegacyOwnership(filePath string, ownership Ownership) bool {
 	}
 	return ownership.Owner != "generated" || len(ownership.SHA256) == 64
 }
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// SameContract reports whether a project pinned to version already has the
+// current go-service/v3 manifest, so an upgrade only regenerates files.
+func SameContract(version string) bool { return contains(releasedV3, version) }

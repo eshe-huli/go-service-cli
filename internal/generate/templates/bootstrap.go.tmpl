@@ -4,8 +4,8 @@ import (
  "log/slog"
  "net/http"
 
- "{{.Project.GoModule}}/internal/platform/auth"
- "{{.Project.GoModule}}/internal/platform/httpx"
+ gsvcauth "{{.Project.GoModule}}/internal/platform/auth"
+ gsvchttpx "{{.Project.GoModule}}/internal/platform/httpx"
  {{range .Project.Modules}}"{{$.Project.GoModule}}/internal/{{.Name}}"
  {{end}}
 )
@@ -14,7 +14,7 @@ import (
 // endpoint: its zero value refuses every protected endpoint with 503 until Wire
 // sets it. Logger defaults to slog.Default().
 type Dependencies struct {
- Access auth.Access
+ Access gsvcauth.Access
  Logger *slog.Logger
  {{range .Project.Modules}}{{export .Name}} {{.Name}}.Dependencies
  {{end}}
@@ -25,9 +25,9 @@ type Dependencies struct {
 func NewHandler(deps Dependencies) http.Handler {
  mux := http.NewServeMux()
  mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-  httpx.JSON(w, http.StatusOK, map[string]string{"status":"ok"})
+  gsvchttpx.JSON(w, http.StatusOK, map[string]string{"status":"ok"})
  })
  {{range .Project.Modules}}{{.Name}}.Register(mux, deps.Access, deps.{{export .Name}})
  {{end}}
- return httpx.Observe(deps.Logger, mux)
+ return gsvchttpx.Observe(deps.Logger, mux)
 }

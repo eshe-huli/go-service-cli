@@ -4,10 +4,10 @@ import (
  {{if hastype .Operation.Input "string"}}"strings"{{end}}
  {{if or (hastype .Operation.Input "timestamp") (hastype .Operation.Output "timestamp")}}"time"{{end}}
 
- "{{.Project.GoModule}}/internal/platform/fault"
- {{if or (hastype .Operation.Input "money") (hastype .Operation.Output "money")}}"{{.Project.GoModule}}/internal/platform/money"{{end}}
- {{if or (hastype .Operation.Input "uuid") (hastype .Operation.Output "uuid")}}"{{.Project.GoModule}}/internal/platform/id"{{end}}
- {{if hastype .Operation.Input "decimal"}}"{{.Project.GoModule}}/internal/platform/validate"{{end}}
+ gsvcfault "{{.Project.GoModule}}/internal/platform/fault"
+ {{if or (hastype .Operation.Input "money") (hastype .Operation.Output "money")}}gsvcmoney "{{.Project.GoModule}}/internal/platform/money"{{end}}
+ {{if or (hastype .Operation.Input "uuid") (hastype .Operation.Output "uuid")}}gsvcid "{{.Project.GoModule}}/internal/platform/id"{{end}}
+ {{if hastype .Operation.Input "decimal"}}gsvcvalidate "{{.Project.GoModule}}/internal/platform/validate"{{end}}
  {{if or (hasvocabulary .Module .Operation.Input) (hasvocabulary .Module .Operation.Output)}}"{{.Project.GoModule}}/internal/{{.Module.Name}}/internal/domain"{{end}}
 )
 
@@ -27,8 +27,8 @@ type {{export .Operation.Name}}Output struct {
 // Validate names every input field that is missing or malformed. It checks
 // representation only; business rules belong to the operation and the domain.
 func (in {{export .Operation.Name}}Input) Validate() error {
- var fields []fault.FieldError
+ var fields []gsvcfault.FieldError
  {{range .Operation.Input}}{{with validatefield $.Module .}}{{.}}
- {{end}}{{end}}if len(fields) > 0 { return fault.InvalidFields(fields) }
+ {{end}}{{end}}if len(fields) > 0 { return gsvcfault.InvalidFields(fields) }
  return nil
 }
